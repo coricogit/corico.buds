@@ -379,11 +379,24 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.connected ? "󱡏" : "󱡐"
+    dimmed: !root.connected
+    // Drawn over the button and not as its iconComponent, which would be
+    // scaled off the pixel grid.
+    hasVisualContent: true
     active: root.ringing || (root.barBattery >= 0 && root.barBattery <= 15)
     tooltipText: root.barBattery >= 0
       ? strings.t("tooltip").arg(strings.t("title")).arg(Commons.I18n.formatNumber(root.barBattery)) : strings.t("title")
     onPressed: function(b) { root.toggle() }
+
+    DotIcon {
+      solid: true
+      pitch: Math.max(1, Math.round(Style.bar.iconSize / 12))
+      x: Math.round((button.width - width) / 2)
+      y: Math.round((button.height - height) / 2)
+      scale: button.pressScale
+      lit: root.connected
+      color: button.active ? button.activeColor : button.foreground
+    }
   }
 
   KeyboardPanel {
@@ -437,10 +450,11 @@ Panel {
             width: parent.width
             implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight)
 
-            PlainLabel {
+            DotIcon {
               id: heroIcon
-              text: "󱡏"
-              font.pixelSize: Style.font.display
+              pitch: Math.max(3, Math.round(Style.space(3)))
+              lit: root.ready
+              color: root.bar.foreground
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
             }

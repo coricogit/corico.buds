@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "corico.buds",
   "name": "Earbuds",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "author": "corico",
   "license": "MIT",
   "description": "Battery, noise control, equalizer, bass and more for CMF Buds 2 Plus",
