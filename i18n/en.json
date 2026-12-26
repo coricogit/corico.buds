@@ -38,6 +38,8 @@
   "spatial.hint": "A wider sound around you",
   "inEar": "In-ear detection",
   "inEar.hint": "Pauses when you take an earbud out",
+  "touchLock": "Lock the touch controls",
+  "touchLock.hint": "No gesture does anything; yours come back when you turn it off",
   "gestures": "Touch controls",
   "gesture.double": "Double tap",
   "gesture.triple": "Triple tap",

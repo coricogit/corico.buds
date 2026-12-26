@@ -38,6 +38,8 @@
   "spatial.hint": "Un sonido más amplio a tu alrededor",
   "inEar": "Detección en el oído",
   "inEar.hint": "Pausa al quitarte un audífono",
+  "touchLock": "Bloquear los toques",
+  "touchLock.hint": "Ningún gesto hace nada; al quitarlo vuelven los tuyos",
   "gestures": "Controles táctiles",
   "gesture.double": "Doble toque",
   "gesture.triple": "Triple toque",
