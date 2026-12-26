@@ -11,6 +11,7 @@ An Omarchy shell bar panel for CMF Buds 2 Plus:
 - A notice when the battery drops to 15 %
 - Low latency, spatial audio and in-ear detection
 - Touch controls: what each gesture does on each earbud
+- Lock the touch controls: one switch turns every gesture off, and brings yours back
 - Find my earbuds: rings one or both, for a minute at most
 - Connect and disconnect
 

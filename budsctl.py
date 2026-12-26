@@ -10,6 +10,7 @@
     budsctl.py codec ldac|aac|sbc-xq|sbc      how this computer sends the music
     budsctl.py device ADDRESS connect|disconnect   another device of dual connection
     budsctl.py gesture left|right double|triple|hold|double-hold ACTION
+    budsctl.py touch lock|unlock              every gesture to none, and back to yours
     budsctl.py ring left|right|both           loud! stops after a minute or on Ctrl+C
     budsctl.py connect|disconnect
     budsctl.py dump                           raw answers to the read-only requests
@@ -50,6 +51,8 @@ GESTURE_ACTIONS = {
     "double-hold": ("volume-up", "volume-down", "assistant", "none"),
 }
 RING_SECONDS = 60
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "corico.buds")
+GESTURES_FILE = os.path.join(STATE_DIR, "gestures.json")
 # The custom equalizer's bands in the order they travel.
 BANDS = ("mid", "treble", "bass")
 BAND_MAX = 6
@@ -170,6 +173,25 @@ def parse_gestures(p):
         if slot[0] in (2, 3) and slot[1] == 1 and gesture:
             out[f"{SIDES[slot[0]]}-{gesture}"] = name_of(ACTIONS, slot[3])
     return out or None
+
+
+def gesture_slots(p):
+    """{(earbud, button, gesture): action} as numbers, so an action not known
+    here can be put back too. Only the gestures known here."""
+    out = {}
+    for i in range(p[0] if p else 0):
+        slot = p[1 + i * 4:5 + i * 4]
+        if len(slot) < 4:
+            break
+        if slot[0] in (2, 3) and slot[1] == 1 and slot[2] in GESTURES.values():
+            out[tuple(slot[:3])] = slot[3]
+    return out
+
+
+def to_keep(current, saved):
+    """Your gestures, to put back later. One that is none now while there is
+    something saved was turned off by an earlier lock: the saved one is yours."""
+    return {k: saved.get(k, v) if v == ACTIONS["none"] else v for k, v in current.items()}
 
 
 def parse_custom_eq(p):
@@ -398,6 +420,7 @@ def read_state():
         for key in ("battery", "noise", "listening", "bass", "latency", "inEar", "spatial", "firmware", "gestures",
                     "customEq", "dual"):
             state["eq" if key == "listening" else key] = buds.read(key)
+        state["touchLock"] = touch_locked(state["gestures"], load_gestures(device["address"]))
         state["devices"] = buds.devices(device["host"]) if state["dual"] else []
     codecs = read_codecs(device["address"])
     state["codec"] = codecs and {"current": codecs["current"], "available": list(codecs["profiles"])}
@@ -460,6 +483,70 @@ def change(args):
                 return
             time.sleep(0.2)
     raise BudsError("error", "the buds kept their old setting")
+
+
+def load_gestures(address):
+    """What lock_touch() saved for these buds, or None."""
+    try:
+        with open(GESTURES_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        if data["address"] != address:
+            return None
+        slots = [tuple(s) for s in data["slots"]]
+        if not slots or not all(len(s) == 4 and all(type(n) is int and 0 <= n <= 255 for n in s)
+                                and s[0] in (2, 3) and s[1] == 1 and s[2] in GESTURES.values() for s in slots):
+            return None
+        return {s[:3]: s[3] for s in slots}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def save_gestures(address, slots):
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    with open(GESTURES_FILE + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"address": address, "slots": [[*k, v] for k, v in slots.items()]}, f)
+    os.replace(GESTURES_FILE + ".tmp", GESTURES_FILE)
+
+
+def touch_locked(gestures, saved):
+    """Whether the touch controls are off because lock_touch() turned them off."""
+    return bool(saved and gestures and all(a == "none" for a in gestures.values()))
+
+
+def write_gestures(buds, wanted):
+    """Write the ones that differ, one at a time, and read them all back."""
+    for _ in range(3):
+        now = gesture_slots(buds.ask(GET["gestures"]) or b"")
+        wrong = {k: v for k, v in wanted.items() if now.get(k) != v}
+        if now and not wrong:
+            return
+        for slot, action in wrong.items():
+            buds.ask(SET["gestures"], bytes([1, *slot, action]))
+        time.sleep(0.2)
+    now = gesture_slots(buds.ask(GET["gestures"]) or b"")
+    if not now or any(now.get(k) != v for k, v in wanted.items()):
+        raise BudsError("error", "the buds kept some of their gestures")
+
+
+def lock_touch(on):
+    device = find_device()
+    if not device["connected"]:
+        raise BudsError("disconnected")
+    address = device["address"]
+    with lock(), Buds(address) as buds:
+        saved = load_gestures(address)
+        if on:
+            current = gesture_slots(buds.ask(GET["gestures"]) or b"")
+            if not current:
+                raise BudsError("error", "no answer")
+            # Saved first: whatever fails after this, yours can be put back.
+            save_gestures(address, to_keep(current, saved or {}))
+            write_gestures(buds, dict.fromkeys(current, ACTIONS["none"]))
+        else:
+            if not saved:
+                raise BudsError("error", "no gestures saved")
+            write_gestures(buds, saved)
+            os.remove(GESTURES_FILE)
 
 
 def link(address, on):
@@ -549,6 +636,8 @@ def main(args):
         elif (len(args) == 3 and args[0] == "device" and args[2] in ("connect", "disconnect")
               and re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", args[1])):
             link(args[1], args[2] == "connect")
+        elif args in (["touch", "lock"], ["touch", "unlock"]):
+            lock_touch(args[1] == "lock")
         elif args in (["connect"], ["disconnect"]):
             connect(args == ["connect"])
         else:

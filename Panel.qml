@@ -94,6 +94,7 @@ Panel {
     if (buds.eq === "custom" && buds.customEq) list.push("band.bass", "band.mid", "band.treble")
     if (buds.bass) list.push("bass")
     if (typeof buds.latency === "boolean") list.push("latency")
+    if (buds.gestures) list.push("touchLock")
     var more = []
     if (buds.codec && buds.codec.available.length > 1) more.push("codec")
     if (typeof buds.spatial === "boolean") more.push("spatial")
@@ -102,7 +103,7 @@ Panel {
     if (buds.dual === true && devices.length > 0) more.push("device")
     if (more.length > 0) list.push("advanced")
     if (advancedOpen) list = list.concat(more)
-    if (buds.gestures) {
+    if (buds.gestures && !buds.touchLock) {
       list.push("gestures")
       if (gesturesOpen) {
         list.push("side")
@@ -229,6 +230,10 @@ Panel {
 
   function flip(section) {
     if (!ready) return
+    if (section === "touchLock") {
+      set(section, !buds.touchLock, ["touch", buds.touchLock ? "unlock" : "lock"])
+      return
+    }
     set(section, !buds[section], [section === "inEar" ? "in-ear" : section, buds[section] ? "off" : "on"])
   }
 
@@ -574,6 +579,7 @@ Panel {
           Choices { title: strings.t("bass"); section: "bass"; columns: 6 }
 
           Switch { section: "latency" }
+          Switch { section: "touchLock" }
 
           // ---------- Advanced ----------
           Fold {

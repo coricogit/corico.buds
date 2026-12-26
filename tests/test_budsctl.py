@@ -1,7 +1,9 @@
 import json
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, ROOT)
@@ -113,6 +115,75 @@ class Commands(unittest.TestCase):
         tree = {"/a": device(b.NAME, False), "/b": device("Other", True), "/c": device(b.NAME, True)}
         self.assertEqual(b.pick_device(tree)["path"], "/c")
         self.assertIsNone(b.pick_device({}))
+
+
+class FakeBuds:
+    """Keeps gestures like the real ones; can stop listening after some writes."""
+    def __init__(self, slots, writes=99):
+        self.slots, self.writes = dict(slots), writes
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def ask(self, command, payload=b""):
+        if command == b.SET["gestures"]:
+            if self.writes > 0:
+                self.slots[tuple(payload[1:4])] = payload[4]
+            self.writes -= 1
+            return b""
+        return bytes([len(self.slots)]) + b"".join(bytes([*k, v]) for k, v in self.slots.items())
+
+
+class TouchLock(unittest.TestCase):
+    MINE = {(2, 1, 2): 2, (2, 1, 7): 99, (3, 1, 3): 9, (3, 1, 9): 1}   # 99: an action not known here
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, value in (("STATE_DIR", tmp.name), ("GESTURES_FILE", os.path.join(tmp.name, "g.json")),
+                            ("find_device", lambda: {"address": "A", "connected": True}),
+                            ("lock", lambda: open(os.devnull)), ("Buds", lambda _: self.buds)):
+            patch = mock.patch.object(b, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        sleep = mock.patch.object(b.time, "sleep")
+        sleep.start()
+        self.addCleanup(sleep.stop)
+        self.buds = FakeBuds(self.MINE)
+
+    def test_lock_and_back(self):
+        b.lock_touch(True)
+        self.assertEqual(set(self.buds.slots.values()), {1})
+        b.lock_touch(True)   # twice must not forget yours
+        b.lock_touch(False)
+        self.assertEqual(self.buds.slots, self.MINE)
+        with self.assertRaises(b.BudsError):
+            b.lock_touch(False)
+
+    def test_cut_halfway_keeps_yours(self):
+        self.buds.writes = 1
+        with self.assertRaises(b.BudsError):
+            b.lock_touch(True)
+        self.buds.writes = 99
+        b.lock_touch(True)
+        b.lock_touch(False)
+        self.assertEqual(self.buds.slots, self.MINE)
+
+    def test_other_buds_or_a_bad_file(self):
+        b.lock_touch(True)
+        self.assertIsNone(b.load_gestures("B"))
+        with open(b.GESTURES_FILE, "w") as f:
+            f.write('{"address": "A", "slots": [[9, 1, 2, 2]]}')
+        self.assertIsNone(b.load_gestures("A"))
+
+    def test_locked(self):
+        off = {"left-double": "none"}
+        self.assertTrue(b.touch_locked(off, {(2, 1, 2): 2}))
+        self.assertFalse(b.touch_locked(off, None))   # you turned them off yourself
+        self.assertFalse(b.touch_locked({"left-double": "next"}, {(2, 1, 2): 2}))
 
 
 class Strings(unittest.TestCase):
